@@ -1,0 +1,9 @@
+FROM golang:1.26-alpine
+WORKDIR /src
+COPY go.mod main.go index.html ./
+ARG VERSION=v1
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /parcel .
+USER 65532:65532
+EXPOSE 8080
+HEALTHCHECK --interval=5s --timeout=3s --start-period=3s --retries=3 CMD ["/parcel","healthcheck"]
+ENTRYPOINT ["/parcel"]

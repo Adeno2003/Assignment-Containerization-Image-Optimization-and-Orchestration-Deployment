@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parcel Desk</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;color:#242c32;background:#f2f1e8;font:16px system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}main{width:min(850px,92%);margin:8vh auto}
+h1,h2,p{margin:0}h1{font:600 clamp(2.7rem,7vw,5rem)/1 Georgia,serif;letter-spacing:-.06em;color:#203e3d}
+header{padding-bottom:20px;border-bottom:2px solid #264643}header p{margin-top:12px}
+.layout{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:18px;margin-top:24px}
+form,section{border:1px solid #bac3b9;padding:22px;background:#fffef8;border-radius:7px}
+label{display:block;margin:0 0 7px;font-weight:650}label:not(:first-child){margin-top:16px}
+input,select,button{font:inherit;border-radius:4px;padding:10px;width:100%}
+input,select{color:inherit;background:#fffefb;border:1px solid #87998c}button{cursor:pointer;margin-top:20px;border:0;background:#214e45;color:white;font-weight:650}
+button:disabled{opacity:.6}h2{font-size:1.05rem}output{display:block;font:500 2.8rem Georgia,serif;margin:10px 0}
+#detail{line-height:1.55;color:#3a514b}footer{font-size:.86rem;color:#495b54;overflow-wrap:anywhere;margin-top:22px}
+@media(max-width:620px){.layout{grid-template-columns:1fr}main{margin:28px auto}}
+</style></head>
+<body><main>
+<header><h1>Parcel Desk</h1><p>Estimate a sample parcel rate from its weight and delivery zone.</p></header>
+<div class="layout"><form>
+<label for="zone">Delivery zone</label><select id="zone" name="zone"><option value="local">Local</option><option value="regional" selected>Regional</option></select>
+<label for="grams">Weight in grams</label><input id="grams" name="grams" type="number" min="1" max="20000" step="1" value="750" required>
+<button>Calculate estimate</button></form>
+<section aria-live="polite"><h2>Estimated price</h2><output id="price">—</output><p id="detail">Enter a weight from 1 to 20,000 grams.</p></section></div>
+<footer id="server">Checking deployment…</footer>
+</main><script>
+const money = cents => (cents / 100).toLocaleString('en-US', {style:'currency',currency:'USD'});
+const form = document.querySelector('form');
+const button = form.querySelector('button');
+const price = document.querySelector('#price');
+const detail = document.querySelector('#detail');
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  button.disabled = true;
+  try {
+    const query = new URLSearchParams(new FormData(form));
+    const response = await fetch('/api/estimate?' + query);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'The estimate could not be calculated.');
+    price.textContent = money(data.total_cents);
+    detail.textContent = money(data.base_cents) + ' base + ' + data.blocks + ' × ' + money(data.per_block_cents) + ' per started 500 g.';
+  } catch (err) {
+    price.textContent = '—';
+    detail.textContent = err.message;
+  } finally { button.disabled = false; }
+});
+fetch('/api/info').then(r => { if (!r.ok) throw new Error(); return r.json(); })
+  .then(data => document.querySelector('#server').textContent = 'Version ' + data.version + ' · Instance ' + data.instance)
+  .catch(() => document.querySelector('#server').textContent = 'Deployment details unavailable.');
+</script></body></html>

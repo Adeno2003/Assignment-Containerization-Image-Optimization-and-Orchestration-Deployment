@@ -1,0 +1,61 @@
+name: Build and deploy Parcel Desk
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Test the application
+        run: |
+          go test -v ./...
+          go vet ./...
+      - name: Build and compare Docker images
+        run: |
+          docker build -f Dockerfile.baseline --build-arg VERSION=v1 -t parcel-desk:baseline .
+          docker compose up -d --build --wait
+          python3 qa/images.py
+          docker build --build-arg VERSION=v2 -t parcel-desk:v2 .
+      - name: Verify browser form
+        run: |
+          python3 -m venv /tmp/parcel-browser
+          /tmp/parcel-browser/bin/pip install --disable-pip-version-check playwright==1.58.0
+          /tmp/parcel-browser/bin/python qa/browser.py
+      - name: Create a local Kubernetes cluster
+        uses: helm/kind-action@v1.12.0
+        with:
+          version: v0.30.0
+          node_image: kindest/node:v1.34.0
+          cluster_name: parcel-lab
+      - name: Load both versions and deploy
+        run: |
+          docker pull busybox:1.36.1
+          kind load docker-image parcel-desk:v1 parcel-desk:v2 busybox:1.36.1 --name parcel-lab
+          kubectl --context kind-parcel-lab create namespace parcel-lab-qa
+          kubectl --context kind-parcel-lab -n parcel-lab-qa apply -f k8s
+          kubectl --context kind-parcel-lab -n parcel-lab-qa run parcel-client --image=busybox:1.36.1 --restart=Never --command -- sleep 600
+          kubectl --context kind-parcel-lab -n parcel-lab-qa wait --for=condition=Ready pod/parcel-client --timeout=90s
+          python3 qa/cluster.py
+      - name: Collect deployment state
+        if: always()
+        run: |
+          mkdir -p qa-output
+          docker compose ps > qa-output/compose.txt
+          if kubectl config get-contexts kind-parcel-lab -o name 2>/dev/null | grep -qx kind-parcel-lab; then
+            kubectl --context kind-parcel-lab -n parcel-lab-qa get pods,svc,rs,deploy -o wide > qa-output/kubernetes.txt
+            kubectl --context kind-parcel-lab -n parcel-lab-qa get events --sort-by=.metadata.creationTimestamp > qa-output/events.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parcel-qa
+          path: qa-output/
+      - name: Stop Compose
+        if: always()
+        run: docker compose down
